@@ -40,9 +40,8 @@ class YamahaYncaSettingEntity:
         self._associated_zone = associated_zone
 
         function_names = getattr(self.entity_description, "function_names", None)
-        self._relevant_updates = ["PWR"]
-        self._relevant_updates.extend(
-            function_names or [self.entity_description.key.upper()]
+        self._relevant_updates = frozenset(
+            ["PWR", *(function_names or [self.entity_description.key.upper()])]
         )
 
         self._receiver_unique_id_subunit_id = f"{receiver_unique_id}_{self._subunit.id}"

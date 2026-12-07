@@ -27,7 +27,11 @@ SERVICE_STORE_PRESET = "store_preset"
 async def async_handle_send_raw_ynca(hass: HomeAssistant, call: ServiceCall) -> None:
     config_entry = hass.config_entries.async_get_entry(call.data[ATTR_CONFIG_ENTRY_ID])
 
-    if config_entry is None or config_entry.state is not ConfigEntryState.LOADED:
+    if (
+        config_entry is None
+        or config_entry.domain != DOMAIN
+        or config_entry.state is not ConfigEntryState.LOADED
+    ):
         raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="config_entry_not_found",
@@ -36,11 +40,20 @@ async def async_handle_send_raw_ynca(hass: HomeAssistant, call: ServiceCall) -> 
             },
         )
 
-    # Handle actual call
-    for line in call.data.get(ATTR_RAW_DATA, "").splitlines():
-        line = line.strip()  # noqa: PLW2901
-        if line.startswith("@"):
-            config_entry.runtime_data.api.send_raw(line)
+    # Handle actual call, sending writes to the connection so keep it off the event loop
+    api = config_entry.runtime_data.api
+    lines = [
+        stripped
+        for line in call.data.get(ATTR_RAW_DATA, "").splitlines()
+        if (stripped := line.strip()).startswith("@")
+    ]
+
+    def send_lines() -> None:
+        for line in lines:
+            api.send_raw(line)
+
+    if lines:
+        await hass.async_add_executor_job(send_lines)
 
 
 @callback
