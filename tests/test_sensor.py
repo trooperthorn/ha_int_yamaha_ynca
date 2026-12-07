@@ -98,3 +98,46 @@ async def test_source_sensor(
 
     entity_state = hass.states.get("sensor.modelname_main_source")
     assert entity_state.state == "unknown"
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_source_sensor_input_rename(
+    hass: HomeAssistant,
+    mock_ynca: Mock,
+    mock_zone_main: Mock,
+) -> None:
+    mock_ynca.main = mock_zone_main
+    mock_ynca.main.inp = ynca.Input.HDMI1
+    mock_ynca.sys.inpnamehdmi1 = "Old name"
+
+    options = {"MAIN": {"selected_inputs": ["HDMI1", "AUDIO1"]}}
+    integration = await setup_integration(hass, mock_ynca, options=options)
+
+    entity_state = hass.states.get("sensor.modelname_main_source")
+    assert entity_state.state == "Old name"
+    assert "Old name" in entity_state.attributes["options"]
+
+    # Rename the active input on the receiver
+    mock_ynca.sys.inpnamehdmi1 = "New name"
+    sys_callbacks = [
+        call.args[0]
+        for call in mock_ynca.sys.register_update_callback.call_args_list
+        if getattr(call.args[0], "__self__", None) is not None
+        and call.args[0].__self__.entity_id == "sensor.modelname_main_source"
+    ]
+    assert len(sys_callbacks) == 1
+    sys_callbacks[0]("INPNAMEHDMI1", "New name")
+    await hass.async_block_till_done()
+
+    entity_state = hass.states.get("sensor.modelname_main_source")
+    assert entity_state.state == "New name"
+    assert "New name" in entity_state.attributes["options"]
+    assert "Old name" not in entity_state.attributes["options"]
+
+    # Unrelated SYS updates do not matter
+    sys_callbacks[0]("VERSION", "1.2.3")
+
+    # Callback is unregistered on unload
+    await hass.config_entries.async_unload(integration.entry.entry_id)
+    await hass.async_block_till_done()
+    mock_ynca.sys.unregister_update_callback.assert_any_call(sys_callbacks[0])
