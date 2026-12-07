@@ -37,9 +37,9 @@ def scale(
     return output_min + (value_scaled * output_spread)
 
 
-def receiver_requires_audio_input_workaround(modelname: str) -> bool:
-    # Model list and why: see docs/protocol.md#audio-input-reporting.
-    return modelname in [
+# Model list and why: see docs/protocol.md#audio-input-reporting.
+_AUDIO_INPUT_WORKAROUND_MODELS = frozenset(
+    {
         "RX-V475",
         "RX-V575",
         "HTR-4066",
@@ -48,7 +48,12 @@ def receiver_requires_audio_input_workaround(modelname: str) -> bool:
         "RX-V573",
         "HTR-4065",
         "HTR-5065",
-    ]
+    }
+)
+
+
+def receiver_requires_audio_input_workaround(modelname: str) -> bool:
+    return modelname in _AUDIO_INPUT_WORKAROUND_MODELS
 
 
 def subunit_supports_entitydescription_key(

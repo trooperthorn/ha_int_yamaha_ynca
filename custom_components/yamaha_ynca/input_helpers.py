@@ -76,6 +76,32 @@ input_mappings: list[Mapping] = [
 ]
 
 
+# Lookup tables derived once from input_mappings, these are used in hot paths
+# (every media_player state write), so avoid rescanning input_mappings there.
+_SUBUNIT_ATTRIBUTE_NAMES_BY_INPUT: dict[ynca.Input, tuple[str, ...]] = {}
+for _mapping in input_mappings:
+    _SUBUNIT_ATTRIBUTE_NAMES_BY_INPUT[_mapping.ynca_input] = (
+        *_SUBUNIT_ATTRIBUTE_NAMES_BY_INPUT.get(_mapping.ynca_input, ()),
+        *_mapping.subunit_attribute_names,
+    )
+
+_INPUT_BY_SUBUNIT_ATTRIBUTE_NAME: dict[str, ynca.Input] = {}
+for _mapping in input_mappings:
+    for _name in _mapping.subunit_attribute_names:
+        _INPUT_BY_SUBUNIT_ATTRIBUTE_NAME.setdefault(_name, _mapping.ynca_input)
+
+# Use the input name with only letters and numbers
+# Solves cases like V-AUX input vs VAUX 'inputnamevaux'
+_INPNAME_ATTRIBUTE_BY_MAPPING: list[tuple[Mapping, str]] = [
+    (
+        _mapping,
+        "inpname"
+        + "".join(x for x in _mapping.ynca_input.value.lower() if x.isalnum()),
+    )
+    for _mapping in input_mappings
+]
+
+
 class InputHelper:
     @staticmethod
     def get_source_list(api: ynca.YncaApi, selected_inputs: list[str]) -> list[str]:
@@ -93,32 +119,28 @@ class InputHelper:
     @staticmethod
     def get_internal_subunit_attribute_names() -> list[str]:
         """Return list of attributenames of internal subunits."""
-        input_subunits = []
-        for mapping in input_mappings:
-            if mapping.subunit_attribute_names:
-                input_subunits.extend(mapping.subunit_attribute_names)
-
-        return input_subunits
+        return [
+            name
+            for mapping in input_mappings
+            for name in mapping.subunit_attribute_names
+        ]
 
     @staticmethod
     def get_subunit_for_input(
         api: ynca.YncaApi, input_: ynca.Input | None
     ) -> ynca.SubunitBase | None:
         """Return Subunit of the current provided input if possible, otherwise None."""
-        for mapping in input_mappings:
-            if mapping.ynca_input is input_:
-                for subunit_attribute_name in mapping.subunit_attribute_names:
-                    if subunit_attribute := getattr(api, subunit_attribute_name, None):
-                        return subunit_attribute
+        for subunit_attribute_name in _SUBUNIT_ATTRIBUTE_NAMES_BY_INPUT.get(input_, ()):  # type: ignore[arg-type]
+            if subunit_attribute := getattr(api, subunit_attribute_name, None):
+                return subunit_attribute
 
         return None
 
     @staticmethod
     def get_input_for_subunit(subunit: ynca.SubunitBase) -> ynca.Input:
         """Return input of the provided subunit, raises ValueError if not found."""
-        for mapping in input_mappings:
-            if subunit.id.value.lower() in mapping.subunit_attribute_names:
-                return mapping.ynca_input
+        if input_ := _INPUT_BY_SUBUNIT_ATTRIBUTE_NAME.get(subunit.id.value.lower()):
+            return input_
         msg = "Could not find input for subunit"
         raise ValueError(msg)
 
@@ -133,11 +155,7 @@ class InputHelper:
 
     @staticmethod
     def get_name_of_input(api: ynca.YncaApi, input_: ynca.Input) -> str | None:
-        source_mapping = InputHelper.get_source_mapping(api)
-        for source_input, source_name in source_mapping.items():
-            if input_ is source_input:
-                return source_name
-        return None
+        return InputHelper.get_source_mapping(api).get(input_)
 
     @staticmethod
     def get_source_mapping(api: ynca.YncaApi) -> dict[ynca.Input, str]:  # noqa: C901
@@ -146,18 +164,9 @@ class InputHelper:
 
         # Try renameable inputs first
         # this will also weed out inputs that are not supported on the specific receiver
-        for mapping in input_mappings:
-            # Use the input name with only letters and numbers
-            # Solves cases like V-AUX input vs VAUX 'inputnamevaux'
-            postfix = "".join(
-                x
-                for x in mapping.ynca_input.value.lower()
-                if x.isalpha() or x.isdigit()
-            )
-
-            if name := getattr(api.sys, f"inpname{postfix}", None):
+        for mapping, inpname_attribute in _INPNAME_ATTRIBUTE_BY_MAPPING:
+            if name := getattr(api.sys, inpname_attribute, None):
                 source_mapping[mapping.ynca_input] = name
-                continue
 
         # Some receivers don't expose external inputs as renameable (no support for INPNAME)
         # so just add all non-subunit related inputs.

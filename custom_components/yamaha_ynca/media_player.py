@@ -17,6 +17,7 @@ from homeassistant.components.media_player import (
     MediaType,
     RepeatMode,
 )
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import (
     device_registry as dr,
@@ -86,9 +87,11 @@ async def async_setup_entry(
     ]
     for zone_attr_name in ZONE_ATTRIBUTE_NAMES:
         if zone_subunit := getattr(api, zone_attr_name):
-            selected_inputs: list[str] = config_entry.options.get(
-                zone_subunit.id, {}
-            ).get(CONF_SELECTED_INPUTS, list(all_inputs))
+            selected_inputs: list[str] = list(
+                config_entry.options.get(zone_subunit.id, {}).get(
+                    CONF_SELECTED_INPUTS, all_inputs
+                )
+            )
 
             # Main Zone Sync is part of all_inputs
             # but main zone can't sync with itself, so remove it
@@ -138,6 +141,10 @@ class YamahaYncaZone(MediaPlayerEntity):
         self._ynca = ynca_api
         self._zone = zone
         self._selected_inputs = selected_inputs
+        self._selected_inputs_set = frozenset(selected_inputs)
+        self._selected_input_enums = tuple(
+            input_ for input_ in ynca.Input if input_.value in self._selected_inputs_set
+        )
         self._selected_sound_modes = selected_sound_modes
 
         self._entry_id = receiver_unique_id
@@ -150,6 +157,11 @@ class YamahaYncaZone(MediaPlayerEntity):
 
         self._subunit_callbacks: dict[ynca.SubunitBase, Any] = {}
 
+        # Input names only change through INPNAME* updates on SYS,
+        # so cache them and invalidate in update_sys_callback.
+        self._source_mapping: dict[ynca.Input, str] | None = None
+        self._source_list: list[str] | None = None
+
     def _get_zone_id(self) -> str:
         return str(self._zone.id)
 
@@ -158,21 +170,33 @@ class YamahaYncaZone(MediaPlayerEntity):
 
     def update_sys_callback(self, function: str | None, _value: Any) -> None:
         if function and function.startswith("INPNAME"):
+            self._source_mapping = None
+            self._source_list = None
             self.schedule_update_ha_state()
 
+    def _get_source_mapping(self) -> dict[ynca.Input, str]:
+        if self._source_mapping is None:
+            self._source_mapping = InputHelper.get_source_mapping(self._ynca)
+        return self._source_mapping
+
     def update_zone_callback(self, function: str | None, _value: Any) -> None:
+        # Called from the ynca reader thread, not the event loop
         if function == self._ZONENAME_FUNCTION:
-            # Note that the mediaplayer does not have a name since it uses the devicename
-            # So update the device name when the zonename changes to keep names as expected
-            registry = dr.async_get(self.hass)
-            device = registry.async_get_device_by_identifier(
-                (DOMAIN, self._device_id), self._entry_id
-            )
-            if device:
-                devicename = self._build_device_name()
-                registry.async_update_device(device.id, name=devicename)
+            # The device registry must only be touched from the event loop
+            self.hass.loop.call_soon_threadsafe(self._async_update_device_name)
         if function is not None:
             self.schedule_update_ha_state()
+
+    @callback
+    def _async_update_device_name(self) -> None:
+        # Note that the mediaplayer does not have a name since it uses the devicename
+        # So update the device name when the zonename changes to keep names as expected
+        registry = dr.async_get(self.hass)
+        device = registry.async_get_device_by_identifier(
+            (DOMAIN, self._device_id), self._entry_id
+        )
+        if device:
+            registry.async_update_device(device.id, name=self._build_device_name())
 
     def update_subunit_callback(
         self,
@@ -209,15 +233,15 @@ class YamahaYncaZone(MediaPlayerEntity):
 
         for subunit in self._get_input_subunits():
 
-            def callback(
+            def subunit_callback(
                 function: str | None,
                 value: Any,
                 _subunit: ynca.SubunitBase = subunit,
             ) -> None:
                 self.update_subunit_callback(_subunit, function, value)
 
-            subunit.register_update_callback(callback)
-            self._subunit_callbacks[subunit] = callback
+            subunit.register_update_callback(subunit_callback)
+            self._subunit_callbacks[subunit] = subunit_callback
 
     async def async_will_remove_from_hass(self) -> None:
         self._ynca.sys.unregister_update_callback(  # type: ignore[union-attr]
@@ -225,8 +249,8 @@ class YamahaYncaZone(MediaPlayerEntity):
         )
         self._zone.unregister_update_callback(self.update_zone_callback)
 
-        for subunit, callback in list(self._subunit_callbacks.items()):
-            subunit.unregister_update_callback(callback)
+        for subunit, subunit_callback in list(self._subunit_callbacks.items()):
+            subunit.unregister_update_callback(subunit_callback)
         self._subunit_callbacks.clear()
 
     def _get_input_subunit(self) -> ynca.SubunitBase | None:
@@ -316,15 +340,22 @@ class YamahaYncaZone(MediaPlayerEntity):
     def source(self) -> str | None:
         """Return the current input source."""
         if self._zone.inp is not None:
-            return (
-                InputHelper.get_name_of_input(self._ynca, self._zone.inp) or "Unknown"
-            )
+            return self._get_source_mapping().get(self._zone.inp) or "Unknown"
         return None
 
     @property
     def source_list(self) -> list[str]:
         """List of available sources."""
-        return InputHelper.get_source_list(self._ynca, self._selected_inputs)
+        if self._source_list is None:
+            self._source_list = sorted(
+                (
+                    name
+                    for input_, name in self._get_source_mapping().items()
+                    if input_.value in self._selected_inputs_set
+                ),
+                key=str.lower,
+            )
+        return list(self._source_list)
 
     @property
     def sound_mode(self) -> str | None:
@@ -407,12 +438,10 @@ class YamahaYncaZone(MediaPlayerEntity):
         return supported_commands
 
     def _has_subunit_that_supports_presets(self) -> bool:
-        source_mapping = InputHelper.get_source_mapping(self._ynca)
-
-        for input_ in source_mapping:
-            if input_.value in self._selected_inputs and (
-                subunit := InputHelper.get_subunit_for_input(self._ynca, input_)
-            ):
+        # Every input backed by an existing subunit is part of the source mapping,
+        # so checking the selected inputs directly is equivalent and much cheaper.
+        for input_ in self._selected_input_enums:
+            if subunit := InputHelper.get_subunit_for_input(self._ynca, input_):
                 if hasattr(subunit, "preset"):
                     return True
                 # also covers fmpreset since on the same subunit
@@ -457,8 +486,11 @@ class YamahaYncaZone(MediaPlayerEntity):
 
     def select_source(self, source: str) -> None:
         """Select input source."""
-        if input_ := InputHelper.get_input_by_name(self._ynca, source):
-            self._zone.inp = input_
+        name = source.strip()
+        for input_, source_name in self._get_source_mapping().items():
+            if source_name == name:
+                self._zone.inp = input_
+                return
 
     def select_sound_mode(self, sound_mode: str) -> None:
         """Switch the sound mode of the entity."""
@@ -738,8 +770,10 @@ class YamahaYncaZone(MediaPlayerEntity):
             name = "TUNER (FM)"
         elif subunit := getattr(self._ynca, subunit_attribute_name, None):
             input_ = InputHelper.get_input_for_subunit(subunit)
-            source_mapping = InputHelper.get_source_mapping(self._ynca)
-            name = source_mapping.get(input_, source_mapping[input_])
+            name = InputHelper.get_source_mapping(self._ynca).get(input_, input_.value)
+        else:
+            msg = f"Media content id could not be resolved: {subunit_attribute_name}:{media_content_id_type}"
+            raise HomeAssistantError(msg)
 
         stripped_media_content_id_type = media_content_id_type[
             :-1

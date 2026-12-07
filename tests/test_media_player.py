@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
-from typing import TYPE_CHECKING
+import threading
+from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock, create_autospec, patch
 
 from homeassistant.components.media_player import (
@@ -18,6 +20,8 @@ import pytest
 from pytest_unordered import unordered
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from homeassistant.core import HomeAssistant
 
 from custom_components import yamaha_ynca
@@ -33,6 +37,23 @@ ALL_INPUTS = [input_.value for input_ in ynca.Input if input_ is not ynca.Input.
 
 MIN_PRESET_ID = 1
 MAX_PRESET_ID = 40
+
+
+async def call_from_worker_thread(func: Callable[..., Any], *args: Any) -> None:
+    """Call func from a non event loop thread, like the ynca reader thread does."""
+    errors: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            func(*args)
+        except BaseException as e:  # noqa: BLE001
+            errors.append(e)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    await asyncio.get_running_loop().run_in_executor(None, thread.join)
+    if errors:
+        raise errors[0]
 
 
 @pytest.fixture
@@ -139,7 +160,9 @@ async def test_mediaplayer_entity_update_callback_zonename(
 
     # Zonename update
     mock_zone.zonename = "New Zonename"
-    zone_callback("ZONENAME", "VALUE")  # Note VALUE is not used it is read from API
+    # Real updates arrive on the ynca reader thread, not the event loop
+    await call_from_worker_thread(zone_callback, "ZONENAME", "VALUE")
+    await hass.async_block_till_done()
     assert zone_entity.schedule_update_ha_state.call_count == 1
 
     # Check for name change
@@ -179,7 +202,9 @@ async def test_mediaplayer_entity_update_callback_zonebname(
 
     # Zonename update
     mock_zone_main_with_zoneb.zonebname = "New ZoneBname"
-    zone_callback("ZONEBNAME", "VALUE")  # Note VALUE is not used it is read from API
+    # Real updates arrive on the ynca reader thread, not the event loop
+    await call_from_worker_thread(zone_callback, "ZONEBNAME", "VALUE")
+    await hass.async_block_till_done()
     assert zoneb_entity.schedule_update_ha_state.call_count == 1
 
     # Check for name change
@@ -833,7 +858,6 @@ async def test_mediaplayer_mediainfo_terrestrial_radio_inputs_dab(
 async def test_mediaplayer_extra_attributes_tun_preset(
     mp_entity: YamahaYncaZone, mock_zone: Mock, mock_ynca: Mock
 ) -> None:
-
     # Tuner (AM/FM analog radio)
     mock_zone.inp = ynca.Input.TUNER
     mock_ynca.tun = create_autospec(ynca.Tun)
@@ -859,7 +883,6 @@ async def test_mediaplayer_extra_attributes_tun_preset(
 async def test_mediaplayer_extra_attributes_dab_preset(
     mp_entity: YamahaYncaZone, mock_zone: Mock, mock_ynca: Mock
 ) -> None:
-
     # Tuner (DAB/FM radio)
     mock_zone.inp = ynca.Input.TUNER
     mock_ynca.dab = create_autospec(ynca.Dab)
@@ -894,7 +917,6 @@ async def test_mediaplayer_extra_attributes_dab_preset(
 async def test_mediaplayer_extra_attributes_sirius_preset(
     mp_entity: YamahaYncaZone, mock_zone: Mock, mock_ynca: Mock
 ) -> None:
-
     # SIRIUS satellite radio
     mock_zone.inp = ynca.Input.SIRIUS
     mock_ynca.sirius = create_autospec(ynca.Sirius)
@@ -1162,6 +1184,33 @@ async def test_mediaplayer_entity_browse_media_unsupported_media(
 
     with pytest.raises(HomeAssistantError):
         await mp_entity.async_browse_media("media_content_type", "media_content_id")
+
+
+async def test_mediaplayer_entity_browse_media_unknown_subunit(
+    mp_entity: YamahaYncaZone,
+) -> None:
+    with pytest.raises(HomeAssistantError):
+        await mp_entity.async_browse_media(None, "doesnotexist:presets")
+
+
+async def test_mediaplayer_entity_source_cached_until_rename(
+    mock_zone: Mock, mock_ynca: Mock
+) -> None:
+    mock_ynca.sys.inpnamehdmi1 = "Old name"
+    mock_zone.inp = ynca.Input.HDMI1
+    mp_entity = YamahaYncaZone("ReceiverUniqueId", mock_ynca, mock_zone, ["HDMI1"], [])
+    mp_entity.schedule_update_ha_state = Mock()
+
+    assert mp_entity.source == "Old name"
+    assert mp_entity.source_list == ["Old name"]
+
+    # Not re-read until an INPNAME update arrives
+    mock_ynca.sys.inpnamehdmi1 = "New name"
+    assert mp_entity.source == "Old name"
+
+    mp_entity.update_sys_callback("INPNAMEHDMI1", "New name")
+    assert mp_entity.source == "New name"
+    assert mp_entity.source_list == ["New name"]
 
 
 async def test_mediaplayer_entity_browse_media(

@@ -8,7 +8,6 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorEntityDescription,
 )
-from propcache.api import cached_property
 
 import ynca
 
@@ -33,7 +32,6 @@ if TYPE_CHECKING:  # pragma: no cover
 
 @dataclass(frozen=True, kw_only=True)
 class YncaSensorEntityDescription(SensorEntityDescription):
-
     is_supported: Callable[[YncaSensorEntityDescription, ZoneBase], bool] = (
         lambda entity_description, zone_subunit: subunit_supports_entitydescription_key(
             entity_description, zone_subunit
@@ -80,8 +78,7 @@ ENTITY_DESCRIPTIONS = [
         entity_registry_enabled_default=False,
         is_supported=lambda _entity_description, zone_subunit: (
             # Only supported on MAIN zone, Zone 2 does not switch inputs it seems
-            zone_subunit.id == "MAIN"
-            and zone_subunit.inp is not None
+            zone_subunit.id == "MAIN" and zone_subunit.inp is not None
         ),
         options_fn=lambda config_entry, subunit, api: InputHelper.get_source_list(
             api,
@@ -133,6 +130,23 @@ class YamahaYncaSensor(YamahaYncaSettingEntity, SensorEntity):
         super().__init__(receiver_unique_id, subunit, description)
         self._api = config_entry.runtime_data.api
         self._config_entry = config_entry
+        self._options_cache: list[str] | None = None
+
+    def update_sys_callback(self, function: str | None, _value: Any) -> None:
+        # Input names are part of the options, so rebuild them on a rename
+        if function and function.startswith("INPNAME"):
+            self._options_cache = None
+            self.schedule_update_ha_state()
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if self.entity_description.options_fn is not None:
+            self._api.sys.register_update_callback(self.update_sys_callback)  # type: ignore[union-attr]
+
+    async def async_will_remove_from_hass(self) -> None:
+        await super().async_will_remove_from_hass()
+        if self.entity_description.options_fn is not None:
+            self._api.sys.unregister_update_callback(self.update_sys_callback)  # type: ignore[union-attr]
 
     @property
     def available(self) -> bool:
@@ -154,12 +168,14 @@ class YamahaYncaSensor(YamahaYncaSettingEntity, SensorEntity):
 
         return None  # pragma: no cover
 
-    @cached_property
+    @property
     def options(self) -> list[str] | None:
         """Return a set of possible options."""
         if self.entity_description.options_fn is not None:
-            return self.entity_description.options_fn(
-                self._config_entry, self._associated_zone, self._api
-            )
+            if self._options_cache is None:
+                self._options_cache = self.entity_description.options_fn(
+                    self._config_entry, self._associated_zone, self._api
+                )
+            return self._options_cache
 
         return super().options  # pragma: no cover
