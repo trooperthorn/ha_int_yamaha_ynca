@@ -141,7 +141,7 @@ async def test_number_entity_fields(mock_zone: Mock) -> None:
     entity = YamahaYncaNumber("ReceiverUniqueId", mock_zone, TEST_ENTITY_DESCRIPTION)
 
     assert entity.unique_id == "ReceiverUniqueId_ZoneId_spbass"
-    assert entity.device_info["identifiers"] == {
+    assert entity.device_info.identifiers == {
         (yamaha_ynca.DOMAIN, "ReceiverUniqueId_ZoneId")
     }
 
@@ -163,7 +163,7 @@ async def test_initial_volume_number_entity(mock_zone: Mock) -> None:
     )
 
     assert entity.unique_id == "ReceiverUniqueId_ZoneId_initvollvl"
-    assert entity.device_info["identifiers"] == {
+    assert entity.device_info.identifiers == {
         (yamaha_ynca.DOMAIN, "ReceiverUniqueId_ZoneId")
     }
 

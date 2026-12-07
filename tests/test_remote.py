@@ -50,7 +50,7 @@ async def test_remote_entity_fields(mock_ynca: Mock, mock_zone_zone3: Mock) -> N
     entity = YamahaYncaZoneRemote("ReceiverUniqueId", mock_ynca, mock_zone_zone3, {})
 
     assert entity.unique_id == "ReceiverUniqueId_ZONE3_remote"
-    assert entity.device_info["identifiers"] == {
+    assert entity.device_info.identifiers == {
         (yamaha_ynca.DOMAIN, "ReceiverUniqueId_ZONE3")
     }
 

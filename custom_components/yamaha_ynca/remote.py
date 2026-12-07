@@ -11,6 +11,7 @@ from homeassistant.components.remote import (
     DEFAULT_NUM_REPEATS,
     RemoteEntity,
 )
+from homeassistant.core import callback
 from homeassistant.helpers.entity import DeviceInfo
 
 import ynca
@@ -224,6 +225,11 @@ class YamahaYncaZoneRemote(RemoteEntity):
 
     async def async_will_remove_from_hass(self) -> None:
         self._zone.unregister_update_callback(self._update_callback)
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        # Opt in to in-place entity_id changes, nothing here is keyed on the entity_id
+        super().async_entity_id_changed(old_entity_id)
 
     @property
     def is_on(self) -> bool | None:

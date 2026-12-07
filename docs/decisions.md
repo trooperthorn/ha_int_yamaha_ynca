@@ -34,3 +34,79 @@ would turn every future upstream merge into a conflict for no runtime gain.
 The pass applies only to files this fork owns: the workflows, the release
 scripts, and `docs/`.
 
+## 2026-12-07: Minimum Home Assistant is 2026.12.0, tests run on pytest-homeassistant
+
+The community harness `pytest-homeassistant-custom-component` stopped at
+0.13.375, which is built from core 2026.10.4 and cannot load core 2026.12.
+The suite now runs on `pytest-homeassistant` 2026.12.0, the harness core
+publishes from its own `packages/pytest-homeassistant`. It pins
+`homeassistant==2026.12.0` and needs Python 3.14.2 or later, so
+`hacs.json`, the README minimum version and the CI version check follow it.
+The change mirrors upstream's own migration (upstream commit 466f2de,
+"Migrate to pytest homeassistant"), including the switch from `voluptuous` to `probatio` in the flows and
+services: core types its schemas with `probatio`, and mypy rejects the
+`voluptuous` types against core 2026.12.0. `homeassistant-stubs` is gone
+because core ships its own type information, and `pytest-unordered` is
+declared because the old harness was what installed it.
+
+Rejected: keeping the community harness, which cannot load the core this
+floor needs, and silencing the mypy errors with `type: ignore`, which hides
+a real type mismatch that upstream already fixed.
+
+## 2026-12-07: Device info is read as attributes in tests
+
+`DeviceInfo` is a dataclass since core 2026.11, and from 2026.12 every
+dict-style use logs a warning; it stops working in 2027.12 (developer blog
+2026-11-19, "Dict-style access to device info is deprecated"). The
+integration already builds every `DeviceInfo` with keyword arguments, so
+only the tests changed: the 14 checks of `device_info["identifiers"]` read
+`device_info.identifiers`. The v6 to v7 migration test compares
+`DeviceEntry.config_entry_id` instead of the deprecated
+`DeviceEntry.config_entries`, as upstream's own migration did; the new
+harness turns both deprecated uses into errors.
+
+Rejected: comparing `as_dict()` output, which would compare every field
+where the tests only care about the identifiers.
+
+## 2026-12-07: entity_id changes apply in place
+
+Since core 2026.11 an `entity_id` change is applied in place, but a custom
+integration's class that implements `async_added_to_hass` or
+`async_will_remove_from_hass` is still removed and added again until it
+implements `async_entity_id_changed`; core removes that fallback in 2027.11
+(developer blog 2026-10-12, "New entity lifecycle hooks"). Core checks the
+opt-in per class (`_entity_class_requires_readd` in `helpers/entity.py`):
+the hook must be on the class that defines the add or remove method, or on
+a subclass of it. So `YamahaYncaSceneButton`, `YamahaYncaSettingEntity`,
+`YamahaYncaSensor` (which defines its own add and remove methods on top of
+the mixin's), `YamahaYncaZone` and `YamahaYncaZoneRemote` each implement
+the hook and call `super()`. The number, select and switch entities inherit
+the mixin's hook, and `YamahaYncaZoneB` inherits the zone's. Every update
+callback is registered on a ynca subunit, not keyed on the `entity_id`, so
+the hooks have nothing to re-key.
+
+Rejected: leaving the fallback in place until 2027.11, which re-registers
+every callback on each rename and stops working in that release.
+
+## 2026-12-07: Marketplace categories and connectivity, README left to upstream
+
+The manifest declares `categories` `media_entertainment.speakers_audio`,
+because the integration controls AV receivers, and `connectivity` `serial`
+and `network`, because the config flow connects either over a serial port
+or over TCP to the receiver's network port (both through the `ynca`
+library), and nothing else. Both values, and their order, are the ones
+upstream's own manifest already carries, so the next upstream merge does
+not conflict on them. Core 2026.12.0 lists all three slugs in
+`homeassistant/generated/integration_categories.json` and
+`integration_connectivity.json`.
+
+The README is not changed for the Marketplace exclude markers. Most of it
+tracks upstream, and upstream has already wrapped its download section in
+the markers and replaced the HACS steps, so that change arrives with the
+next upstream merge. Only the minimum version line follows this fork's
+floor.
+
+Rejected: `host`, which core describes as the machine Home Assistant runs
+on, not a receiver reached over a cable or the network; and rewriting the
+README install section here, which would conflict with upstream's version
+of the same section.

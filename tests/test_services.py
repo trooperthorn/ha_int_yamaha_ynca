@@ -8,7 +8,7 @@ from unittest.mock import call
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import ServiceValidationError
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components import yamaha_ynca
 from custom_components.yamaha_ynca.services import SERVICE_SEND_RAW_YNCA

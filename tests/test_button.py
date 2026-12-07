@@ -96,7 +96,7 @@ async def test_button_entity_with_names(mock_zone: Mock) -> None:
     entity = YamahaYncaSceneButton("ReceiverUniqueId", mock_zone, "1")
 
     assert entity.unique_id == "ReceiverUniqueId_ZoneId_scene_1"
-    assert entity.device_info["identifiers"] == {
+    assert entity.device_info.identifiers == {
         (yamaha_ynca.DOMAIN, "ReceiverUniqueId_ZoneId")
     }
     assert entity.name == "SceneName One"
@@ -106,7 +106,7 @@ async def test_button_entity_no_names(mock_zone: Mock) -> None:
     entity = YamahaYncaSceneButton("ReceiverUniqueId", mock_zone, "1")
 
     assert entity.unique_id == "ReceiverUniqueId_ZoneId_scene_1"
-    assert entity.device_info["identifiers"] == {
+    assert entity.device_info.identifiers == {
         (yamaha_ynca.DOMAIN, "ReceiverUniqueId_ZoneId")
     }
     assert entity.name == "Scene 1"

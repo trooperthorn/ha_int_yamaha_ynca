@@ -1,10 +1,17 @@
 {
   "domain": "yamaha_ynca",
   "name": "Yamaha (YNCA)",
+  "categories": [
+    "media_entertainment.speakers_audio"
+  ],
   "codeowners": [
     "@mvdwetering"
   ],
   "config_flow": true,
+  "connectivity": [
+    "serial",
+    "network"
+  ],
   "dependencies": [],
   "documentation": "https://github.com/mvdwetering/yamaha_ynca",
   "integration_type": "device",

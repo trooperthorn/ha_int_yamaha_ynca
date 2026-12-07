@@ -253,6 +253,11 @@ class YamahaYncaZone(MediaPlayerEntity):
             subunit.unregister_update_callback(subunit_callback)
         self._subunit_callbacks.clear()
 
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        # Opt in to in-place entity_id changes, nothing here is keyed on the entity_id
+        super().async_entity_id_changed(old_entity_id)
+
     def _get_input_subunit(self) -> ynca.SubunitBase | None:
         if self._zone.inp is not None:
             return InputHelper.get_subunit_for_input(self._ynca, self._zone.inp)

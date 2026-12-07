@@ -20,9 +20,7 @@ import ynca
 
 if TYPE_CHECKING:  # pragma: no cover
     from homeassistant.core import HomeAssistant
-    from pytest_homeassistant_custom_component.common import (  # type: ignore[import]
-        MockConfigEntry,
-    )
+    from pytest_homeassistant.common import MockConfigEntry
 
     from ynca import ZoneBase
 
@@ -73,7 +71,7 @@ async def test_select_entity_fields(
     )
 
     assert entity.unique_id == "ReceiverUniqueId_ZoneId_hdmiout"
-    assert entity.device_info["identifiers"] == {
+    assert entity.device_info.identifiers == {
         (yamaha_ynca.DOMAIN, "ReceiverUniqueId_ZoneId")
     }
 
@@ -102,7 +100,7 @@ async def test_select_initial_volume_mode_entity_select_option(
     )
 
     assert entity.unique_id == "ReceiverUniqueId_ZoneId_initial_volume_mode"
-    assert entity.device_info["identifiers"] == {
+    assert entity.device_info.identifiers == {
         (yamaha_ynca.DOMAIN, "ReceiverUniqueId_ZoneId")
     }
 
@@ -157,7 +155,7 @@ async def test_select_initial_volume_mode_entity_current_option(
     )
 
     assert entity.unique_id == "ReceiverUniqueId_ZoneId_initial_volume_mode"
-    assert entity.device_info["identifiers"] == {
+    assert entity.device_info.identifiers == {
         (yamaha_ynca.DOMAIN, "ReceiverUniqueId_ZoneId")
     }
 
@@ -233,7 +231,7 @@ async def test_select_surrounddecoder_entity_current_option(
     )
 
     assert entity.unique_id == "ReceiverUniqueId_ZoneId_twochdecoder"
-    assert entity.device_info["identifiers"] == {
+    assert entity.device_info.identifiers == {
         (yamaha_ynca.DOMAIN, "ReceiverUniqueId_ZoneId")
     }
 
