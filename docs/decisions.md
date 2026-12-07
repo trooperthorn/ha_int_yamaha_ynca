@@ -146,3 +146,23 @@ needs the adapter plugged in at migration time and resolves to the unstable
 `/dev/ttyUSB#` name that `hwgrep://` was used to avoid; and letting setup
 retry with `ConfigEntryNotReady`, which would retry forever with only a
 generic connection error in the log.
+
+## 2026-12-07: Serial port selector, URL handlers in the serial step, network port in a section
+
+Ported upstream 30e57ba ("Use serial port selector") and f292bcb ("Merge
+serialx URL handler into serial configuration flow"). The serial step uses
+core's `SerialPortSelector`, which lists detected ports and still accepts a
+typed value, so serialx URLs such as `rfc2217://` are entered there and the
+separate advanced step is gone. The manifest gains the `usb` dependency the
+selector needs for USB to serial adapters (tests mark `usb` as loaded, as
+upstream does). The network port moves into a collapsed `network_options`
+section that defaults to 50000.
+
+Only the form layout changes: the entry still stores a single `serial_url`
+(`socket://host:port` for network), so there is no migration and the flow
+version stays 7.8. Reconfigure pre-fills the serial step with any stored
+non-`socket://` URL, including ones the old advanced step created, and the
+network step with the host and port parsed from the `socket://` URL.
+
+Rejected: keeping the advanced step for entries created through it, which
+upstream removed and which the serial step now covers.
