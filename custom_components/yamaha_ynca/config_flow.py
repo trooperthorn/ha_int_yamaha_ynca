@@ -25,14 +25,13 @@ from .const import (
     DOMAIN,
     LOGGER,
 )
+from .helpers import pyserial_only_url_scheme
 from .options_flow import OptionsFlowHandler
 
 STEP_ID_SERIAL = "serial"
 STEP_ID_NETWORK = "network"
 STEP_ID_ADVANCED = "advanced"
-PYSERIAL_URL_HANDLERS_LINK = (
-    "https://pyserial.readthedocs.io/en/latest/url_handlers.html"
-)
+SERIALX_URL_HANDLERS_LINK = "https://puddly.github.io/serialx"
 
 
 def get_serial_url_schema(user_input: dict[str, Any]) -> probatio.Schema:
@@ -101,6 +100,10 @@ class YamahaYncaConfigFlow(ConfigFlow, domain=DOMAIN):
         self._async_abort_entries_match({CONF_SERIAL_URL: user_input[CONF_SERIAL_URL]})
 
         errors = {}
+        if pyserial_only_url_scheme(user_input[CONF_SERIAL_URL]):
+            errors["base"] = "unsupported_serial_url"
+            return self._show_try_connect_form(step_id, data_schema, errors)
+
         try:
             check_result = await validate_input(self.hass, user_input)
         except ynca.YncaConnectionError as e:
@@ -130,12 +133,17 @@ class YamahaYncaConfigFlow(ConfigFlow, domain=DOMAIN):
 
             return self.async_create_entry(title=check_result.modelname, data=data)
 
+        return self._show_try_connect_form(step_id, data_schema, errors)
+
+    def _show_try_connect_form(
+        self, step_id: str, data_schema: probatio.Schema, errors: dict[str, str]
+    ) -> ConfigFlowResult:
         return self.async_show_form(
             step_id=step_id,
             data_schema=data_schema,
             errors=errors,
             description_placeholders=(
-                {"pyserial_url_handlers_link": PYSERIAL_URL_HANDLERS_LINK}
+                {"serialx_url_handlers_link": SERIALX_URL_HANDLERS_LINK}
                 if step_id == STEP_ID_ADVANCED
                 else None
             ),
@@ -205,7 +213,7 @@ class YamahaYncaConfigFlow(ConfigFlow, domain=DOMAIN):
                     else {}
                 ),
                 description_placeholders={
-                    "pyserial_url_handlers_link": PYSERIAL_URL_HANDLERS_LINK
+                    "serialx_url_handlers_link": SERIALX_URL_HANDLERS_LINK
                 },
             )
 

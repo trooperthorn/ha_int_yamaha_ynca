@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
+import pytest
 
 from custom_components import yamaha_ynca
 from tests.conftest import setup_integration
@@ -169,6 +170,25 @@ async def test_connection_failed(hass: HomeAssistant) -> None:
 
     assert result2["type"] == FlowResultType.FORM
     assert result2["errors"] == {"base": "connection_failed_serial"}
+
+
+@pytest.mark.parametrize("step", ["serial", "advanced"])
+async def test_pyserial_only_url_rejected(hass: HomeAssistant, step: str) -> None:
+    """URL schemes only pySerial handled are refused before connecting."""
+    result = await hass.config_entries.flow.async_init(
+        yamaha_ynca.DOMAIN, context={"source": step}
+    )
+
+    with patch("ynca.YncaApi.connection_check") as connection_check:
+        result2 = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {yamaha_ynca.CONF_SERIAL_URL: "hwgrep://0403:6001"},
+        )
+
+    connection_check.assert_not_called()
+    assert result2["type"] == FlowResultType.FORM
+    assert result2["step_id"] == step
+    assert result2["errors"] == {"base": "unsupported_serial_url"}
 
 
 async def test_unhandled_exception(hass: HomeAssistant) -> None:

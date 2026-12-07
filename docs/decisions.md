@@ -110,3 +110,36 @@ Rejected: `host`, which core describes as the machine Home Assistant runs
 on, not a receiver reached over a cable or the network; and rewriting the
 README install section here, which would conflict with upstream's version
 of the same section.
+
+## 2026-12-07: ynca 7.0.0 (serialx), pySerial-only URLs get a repair issue
+
+Ported upstream e66dcb6 ("Bump ynca version to 7.0.0"). ynca 7.0.0 replaces
+pySerial with `serialx>=1.15.1`, which matches the `serialx==1.15.1` that core
+2026.12.0 constrains, so the floor does not move. The public `ynca` API this
+integration uses (`YncaApi`, `connection_check`, `initialize`, the exception
+classes, `YncaProtocolStatus`) is unchanged; only the internal modules moved
+(`ynca.connection` and `ynca.protocol` to `ynca.communication.*`, the terminal
+and debug server to `ynca.tools.*`), and nothing here imported them. ynca 7
+now also wraps `OSError` and `ValueError` from opening the port in
+`YncaConnectionError`, which setup and the config flow already handle.
+
+Stored config entry data does not change, so the config flow version stays
+7.8 and no migration step is added: an entry with a device path,
+`socket://host:port` or `rfc2217://` URL loads as before (tests in
+`tests/test_migrations.py` load a 7.8 entry for each of those).
+
+serialx registers only `socket://`, `tcp://`, `rfc2217://` and plain device
+paths (plus handlers other integrations add, such as ESPHome). The pySerial
+schemes `hwgrep://`, `spy://`, `alt://`, `loop://` and `cp2110://` have no
+equivalent, and this fork's own advanced step used to suggest `hwgrep://`.
+An entry with one of those URLs now fails setup with `ConfigEntryError`
+(not retried, since it cannot start working by itself) and raises a repair
+issue that names the URL and asks the user to reconfigure; the issue is
+removed on the next successful setup. The config flow rejects those schemes
+before trying to connect.
+
+Rejected: rewriting `hwgrep://` URLs to a device path in a migration, which
+needs the adapter plugged in at migration time and resolves to the unstable
+`/dev/ttyUSB#` name that `hwgrep://` was used to avoid; and letting setup
+retry with `ConfigEntryNotReady`, which would retry forever with only a
+generic connection error in the log.

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import Platform
+from homeassistant.helpers import issue_registry as ir
 import pytest
 from pytest_homeassistant.common import (
     MockConfigEntry,
@@ -684,3 +686,129 @@ async def test_async_migration_entry_version_v7_7_to_v7_8_nothing_hidden(
     assert zoneoptions is not None
     assert len(zoneoptions["selected_inputs"]) == 44  # All inputs known by migration
     assert "HDMI2" in zoneoptions["selected_inputs"]  # Just sanity check one
+
+
+# Data and options as the fork's config flow (VERSION 7.8) stores them before
+# the move to ynca 7 and serialx. The upgrade changes no stored format, so the
+# entry must load as is: no migration step runs and nothing is rewritten.
+FORK_V7_8_ENTRY_OPTIONS = {
+    "selected_sound_modes": ["Hall in Munich", "2ch Stereo"],
+    "MAIN": {"selected_inputs": ["HDMI1", "TUNER"]},
+}
+
+
+def create_fork_v7_8_entry(serial_url: str) -> MockConfigEntry:
+    return MockConfigEntry(
+        domain=yamaha_ynca.DOMAIN,
+        entry_id="entry_id",
+        title="ModelName",
+        data={
+            "serial_url": serial_url,
+            "modelname": "ModelName",
+            "zones": ["MAIN"],
+        },
+        options=FORK_V7_8_ENTRY_OPTIONS,
+        version=7,
+        minor_version=8,
+    )
+
+
+@pytest.mark.parametrize(
+    "serial_url",
+    [
+        "/dev/ttyUSB0",
+        "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A1234-if00-port0",
+        "COM3",
+        "socket://192.168.1.123:50000",
+        "rfc2217://serialserver:4001",
+    ],
+)
+async def test_fork_v7_8_entry_loads_after_ynca_7_upgrade(
+    hass: HomeAssistant, mock_ynca: Mock, mock_zone_main: Mock, serial_url: str
+) -> None:
+    mock_ynca.main = mock_zone_main
+    entry = create_fork_v7_8_entry(serial_url)
+    entry.add_to_hass(hass)
+
+    with (
+        patch(
+            "custom_components.yamaha_ynca.migrations_async_migrate_entry"
+        ) as migrate,
+        patch("ynca.YncaApi", return_value=mock_ynca) as ynca_api,
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.LOADED
+    migrate.assert_not_called()
+    assert ynca_api.call_args.args[0] == serial_url
+    assert (entry.version, entry.minor_version) == (7, 8)
+    assert entry.data == {
+        "serial_url": serial_url,
+        "modelname": "ModelName",
+        "zones": ["MAIN"],
+    }
+    assert entry.options == FORK_V7_8_ENTRY_OPTIONS
+    assert not ir.async_get(hass).issues
+
+
+@pytest.mark.parametrize(
+    ("serial_url", "scheme"),
+    [
+        ("hwgrep://0403:6001", "hwgrep"),
+        ("spy:///dev/ttyUSB0", "spy"),
+        ("alt:///dev/ttyUSB0?class=PosixPollSerial", "alt"),
+        ("loop://", "loop"),
+        ("cp2110://0001:0004:00", "cp2110"),
+        ("HWGREP://0403:6001", "hwgrep"),
+    ],
+)
+async def test_fork_v7_8_entry_with_pyserial_only_url_raises_repair_issue(
+    hass: HomeAssistant, mock_ynca: Mock, serial_url: str, scheme: str
+) -> None:
+    entry = create_fork_v7_8_entry(serial_url)
+    entry.add_to_hass(hass)
+
+    with patch("ynca.YncaApi", return_value=mock_ynca) as ynca_api:
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    # Not retried: the URL cannot start working without a reconfigure.
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    ynca_api.assert_not_called()
+    # Stored data is left for the user to see and reconfigure.
+    assert entry.data["serial_url"] == serial_url
+    issue = ir.async_get(hass).async_get_issue(
+        DOMAIN, f"unsupported_serial_url_{entry.entry_id}"
+    )
+    assert issue is not None
+    assert issue.severity is ir.IssueSeverity.ERROR
+    assert issue.translation_key == "unsupported_serial_url"
+    assert issue.translation_placeholders == {
+        "title": "ModelName",
+        "serial_url": serial_url,
+        "scheme": scheme,
+    }
+
+
+async def test_unsupported_serial_url_issue_cleared_after_reconfigure(
+    hass: HomeAssistant, mock_ynca: Mock, mock_zone_main: Mock
+) -> None:
+    mock_ynca.main = mock_zone_main
+    entry = create_fork_v7_8_entry("hwgrep://0403:6001")
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    issue_id = f"unsupported_serial_url_{entry.entry_id}"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
+
+    hass.config_entries.async_update_entry(
+        entry,
+        data={**entry.data, "serial_url": "/dev/serial/by-id/usb-FTDI-if00"},
+    )
+    with patch("ynca.YncaApi", return_value=mock_ynca):
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None

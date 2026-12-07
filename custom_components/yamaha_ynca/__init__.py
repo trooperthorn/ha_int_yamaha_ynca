@@ -10,8 +10,12 @@ from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
+from homeassistant.helpers import (
+    config_validation as cv,
+    device_registry as dr,
+    issue_registry as ir,
+)
 
 import ynca
 
@@ -24,7 +28,11 @@ from .const import (
     MANUFACTURER_NAME,
     ZONE_ATTRIBUTE_NAMES,
 )
-from .helpers import DomainEntryData, receiver_requires_audio_input_workaround
+from .helpers import (
+    DomainEntryData,
+    pyserial_only_url_scheme,
+    receiver_requires_audio_input_workaround,
+)
 from .input_helpers import InputHelper
 from .migrations import async_migrate_entry as migrations_async_migrate_entry
 from .services import async_setup_services
@@ -198,8 +206,34 @@ async def preset_support_detection_hack(
     await hass.async_add_executor_job(do_the_check)
 
 
+def unsupported_serial_url_issue_id(entry: ConfigEntry) -> str:
+    return f"unsupported_serial_url_{entry.entry_id}"
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: YamahaYncaConfigEntry) -> bool:
     """Set up Yamaha (YNCA) from a config entry."""
+    issue_id = unsupported_serial_url_issue_id(entry)
+    if scheme := pyserial_only_url_scheme(entry.data[CONF_SERIAL_URL]):
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            config_entry_id=entry.entry_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key="unsupported_serial_url",
+            translation_placeholders={
+                "title": entry.title,
+                "serial_url": entry.data[CONF_SERIAL_URL],
+                "scheme": scheme,
+            },
+        )
+        msg = (
+            f"Serial URL scheme {scheme}:// of {entry.title} is not supported "
+            "by serialx, reconfigure the integration"
+        )
+        raise ConfigEntryError(msg)
+    ir.async_delete_issue(hass, DOMAIN, issue_id)
 
     def initialize_ynca(ynca_receiver: ynca.YncaApi) -> bool:
         try:

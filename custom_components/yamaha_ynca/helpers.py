@@ -18,6 +18,19 @@ class DomainEntryData:
     initialization_events: list[str]
 
 
+# URL schemes that pySerial handled and serialx (used by ynca 7 and later)
+# does not. See docs/decisions.md, 2026-12-07 ynca 7 entry.
+PYSERIAL_ONLY_URL_SCHEMES = ("hwgrep", "spy", "alt", "loop", "cp2110")
+
+
+def pyserial_only_url_scheme(serial_url: str) -> str | None:
+    """Return the scheme of `serial_url` if only pySerial supported it."""
+    scheme, separator, _ = serial_url.partition("://")
+    if separator and scheme.lower() in PYSERIAL_ONLY_URL_SCHEMES:
+        return scheme.lower()
+    return None
+
+
 def scale(
     input_value: float,
     input_range: tuple[float, float],
