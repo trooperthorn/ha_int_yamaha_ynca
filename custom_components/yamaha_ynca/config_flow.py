@@ -124,6 +124,13 @@ class YamahaYncaConfigFlow(ConfigFlow, domain=DOMAIN):
 
             if self.source == SOURCE_RECONFIGURE:
                 reconfigure_entry = self._get_reconfigure_entry()
+                if not reconfigure_entry.update_listeners:
+                    # Setup failed (for example on a URL serialx does not
+                    # support), so no listener is registered to reload it.
+                    return self.async_update_reload_and_abort(
+                        reconfigure_entry,
+                        data_updates=data,
+                    )
                 # The entry's update listener already reloads on every
                 # entry update, so this avoids reloading twice.
                 return self.async_update_and_abort(

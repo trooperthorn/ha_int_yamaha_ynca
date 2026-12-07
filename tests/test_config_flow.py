@@ -191,6 +191,50 @@ async def test_pyserial_only_url_rejected(hass: HomeAssistant, step: str) -> Non
     assert result2["errors"] == {"base": "unsupported_serial_url"}
 
 
+async def test_reconfigure_reloads_entry_that_failed_setup(
+    hass: HomeAssistant, mock_ynca: Mock, mock_zone_main: Mock
+) -> None:
+    """An entry on a pySerial-only URL loads again once reconfigured."""
+    mock_ynca.main = mock_zone_main
+    integration = await setup_integration(
+        hass, mock_ynca, serial_url="hwgrep://0403:6001"
+    )
+    assert integration.entry.state is config_entries.ConfigEntryState.SETUP_ERROR
+
+    result = await hass.config_entries.flow.async_init(
+        yamaha_ynca.DOMAIN,
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "entry_id": integration.entry.entry_id,
+        },
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input={"next_step_id": "advanced"}
+    )
+    # The old URL is shown so the user can see what they had.
+    assert result["data_schema"]({}) == {
+        yamaha_ynca.const.CONF_SERIAL_URL: "hwgrep://0403:6001"
+    }
+
+    mock_ynca.connection_check.return_value = ynca.YncaConnectionCheckResult(
+        "ModelName", ["MAIN"]
+    )
+    with patch("ynca.YncaApi", return_value=mock_ynca):
+        result2 = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {yamaha_ynca.CONF_SERIAL_URL: "/dev/serial/by-id/usb-FTDI-if00"},
+        )
+        await hass.async_block_till_done()
+
+    assert result2["type"] == FlowResultType.ABORT
+    assert result2["reason"] == "reconfigure_successful"
+    assert (
+        integration.entry.data[yamaha_ynca.const.CONF_SERIAL_URL]
+        == "/dev/serial/by-id/usb-FTDI-if00"
+    )
+    assert integration.entry.state is config_entries.ConfigEntryState.LOADED
+
+
 async def test_unhandled_exception(hass: HomeAssistant) -> None:
     """Test we handle random exceptions."""
     result = await hass.config_entries.flow.async_init(

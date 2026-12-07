@@ -136,7 +136,10 @@ An entry with one of those URLs now fails setup with `ConfigEntryError`
 (not retried, since it cannot start working by itself) and raises a repair
 issue that names the URL and asks the user to reconfigure; the issue is
 removed on the next successful setup. The config flow rejects those schemes
-before trying to connect.
+before trying to connect. Because an entry that failed setup has no update
+listener, a reconfigure of such an entry reloads it through
+`async_update_reload_and_abort`; a loaded entry keeps using
+`async_update_and_abort` and its listener, so it still reloads only once.
 
 Rejected: rewriting `hwgrep://` URLs to a device path in a migration, which
 needs the adapter plugged in at migration time and resolves to the unstable
