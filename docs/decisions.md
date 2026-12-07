@@ -87,3 +87,26 @@ the hooks have nothing to re-key.
 
 Rejected: leaving the fallback in place until 2027.11, which re-registers
 every callback on each rename and stops working in that release.
+
+## 2026-12-07: Marketplace categories and connectivity, README left to upstream
+
+The manifest declares `categories` `media_entertainment.speakers_audio`,
+because the integration controls AV receivers, and `connectivity` `serial`
+and `network`, because the config flow connects either over a serial port
+or over TCP to the receiver's network port (both through the `ynca`
+library), and nothing else. Both values, and their order, are the ones
+upstream's own manifest already carries, so the next upstream merge does
+not conflict on them. Core 2026.12.0 lists all three slugs in
+`homeassistant/generated/integration_categories.json` and
+`integration_connectivity.json`.
+
+The README is not changed for the Marketplace exclude markers. Most of it
+tracks upstream, and upstream has already wrapped its download section in
+the markers and replaced the HACS steps, so that change arrives with the
+next upstream merge. Only the minimum version line follows this fork's
+floor.
+
+Rejected: `host`, which core describes as the machine Home Assistant runs
+on, not a receiver reached over a cable or the network; and rewriting the
+README install section here, which would conflict with upstream's version
+of the same section.
