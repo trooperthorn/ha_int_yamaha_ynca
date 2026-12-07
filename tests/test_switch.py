@@ -99,7 +99,7 @@ async def test_switch_entity_fields(mock_zone: Mock) -> None:
     entity = YamahaYncaSwitch("ReceiverUniqueId", mock_zone, TEST_ENTITY_DESCRIPTION)
 
     assert entity.unique_id == "ReceiverUniqueId_ZoneId_enhancer"
-    assert entity.device_info["identifiers"] == {
+    assert entity.device_info.identifiers == {
         (yamaha_ynca.DOMAIN, "ReceiverUniqueId_ZoneId")
     }
 
@@ -127,7 +127,7 @@ async def test_switch_associated_zone_handling(
     )
 
     assert entity.unique_id == "ReceiverUniqueId_SYS_hdmiout1"
-    assert entity.device_info["identifiers"] == {
+    assert entity.device_info.identifiers == {
         (yamaha_ynca.DOMAIN, "ReceiverUniqueId_MAIN")
     }
 

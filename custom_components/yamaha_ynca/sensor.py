@@ -8,6 +8,7 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorEntityDescription,
 )
+from homeassistant.core import callback
 
 import ynca
 
@@ -147,6 +148,11 @@ class YamahaYncaSensor(YamahaYncaSettingEntity, SensorEntity):
         await super().async_will_remove_from_hass()
         if self.entity_description.options_fn is not None:
             self._api.sys.unregister_update_callback(self.update_sys_callback)  # type: ignore[union-attr]
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        # Opt in to in-place entity_id changes, nothing here is keyed on the entity_id
+        super().async_entity_id_changed(old_entity_id)
 
     @property
     def available(self) -> bool:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.core import callback
 from homeassistant.helpers.entity import DeviceInfo, EntityDescription
 
 from custom_components.yamaha_ynca.const import DOMAIN
@@ -68,6 +69,12 @@ class YamahaYncaSettingEntity:
 
     async def async_will_remove_from_hass(self) -> None:
         self._subunit.unregister_update_callback(self.update_callback)
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        # Opt in to in-place entity_id changes, nothing here is keyed on the entity_id
+        # super() is the HA entity that subclasses also derive from
+        super().async_entity_id_changed(old_entity_id)  # type: ignore[misc]
 
     @property
     def available(self) -> bool:

@@ -52,3 +52,38 @@ declared because the old harness was what installed it.
 Rejected: keeping the community harness, which cannot load the core this
 floor needs, and silencing the mypy errors with `type: ignore`, which hides
 a real type mismatch that upstream already fixed.
+
+## 2026-12-07: Device info is read as attributes in tests
+
+`DeviceInfo` is a dataclass since core 2026.11, and from 2026.12 every
+dict-style use logs a warning; it stops working in 2027.12 (developer blog
+2026-11-19, "Dict-style access to device info is deprecated"). The
+integration already builds every `DeviceInfo` with keyword arguments, so
+only the tests changed: the 14 checks of `device_info["identifiers"]` read
+`device_info.identifiers`. The v6 to v7 migration test compares
+`DeviceEntry.config_entry_id` instead of the deprecated
+`DeviceEntry.config_entries`, as upstream's own migration did; the new
+harness turns both deprecated uses into errors.
+
+Rejected: comparing `as_dict()` output, which would compare every field
+where the tests only care about the identifiers.
+
+## 2026-12-07: entity_id changes apply in place
+
+Since core 2026.11 an `entity_id` change is applied in place, but a custom
+integration's class that implements `async_added_to_hass` or
+`async_will_remove_from_hass` is still removed and added again until it
+implements `async_entity_id_changed`; core removes that fallback in 2027.11
+(developer blog 2026-10-12, "New entity lifecycle hooks"). Core checks the
+opt-in per class (`_entity_class_requires_readd` in `helpers/entity.py`):
+the hook must be on the class that defines the add or remove method, or on
+a subclass of it. So `YamahaYncaSceneButton`, `YamahaYncaSettingEntity`,
+`YamahaYncaSensor` (which defines its own add and remove methods on top of
+the mixin's), `YamahaYncaZone` and `YamahaYncaZoneRemote` each implement
+the hook and call `super()`. The number, select and switch entities inherit
+the mixin's hook, and `YamahaYncaZoneB` inherits the zone's. Every update
+callback is registered on a ynca subunit, not keyed on the `entity_id`, so
+the hooks have nothing to re-key.
+
+Rejected: leaving the fallback in place until 2027.11, which re-registers
+every callback on each rename and stops working in that release.

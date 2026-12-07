@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.button import ButtonEntity
+from homeassistant.core import callback
 from homeassistant.helpers.entity import DeviceInfo
 
 from .const import (
@@ -79,6 +80,11 @@ class YamahaYncaSceneButton(ButtonEntity):
 
     async def async_will_remove_from_hass(self) -> None:
         self._zone.unregister_update_callback(self.update_callback)
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        # Opt in to in-place entity_id changes, nothing here is keyed on the entity_id
+        super().async_entity_id_changed(old_entity_id)
 
     @property
     def name(self) -> str:

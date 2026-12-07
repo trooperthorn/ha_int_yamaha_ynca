@@ -77,7 +77,7 @@ async def test_mediaplayer_entity(
     mock_ynca.netradio = create_autospec(ynca.NetRadio)
 
     assert mp_entity.unique_id == "ReceiverUniqueId_ZoneId"
-    assert mp_entity.device_info["identifiers"] == {
+    assert mp_entity.device_info.identifiers == {
         (yamaha_ynca.DOMAIN, "ReceiverUniqueId_ZoneId")
     }
 
@@ -148,7 +148,7 @@ async def test_mediaplayer_entity_update_callback_zonename(
     zone_entity = YamahaYncaZone(
         integration.entry.entry_id, mock_ynca, mock_zone, [], []
     )
-    assert zone_entity.device_info["identifiers"] == {
+    assert zone_entity.device_info.identifiers == {
         (yamaha_ynca.DOMAIN, f"{integration.entry.entry_id}_ZoneId")
     }
 
@@ -190,7 +190,7 @@ async def test_mediaplayer_entity_update_callback_zonebname(
     )
 
     zoneb_entity = YamahaYncaZoneB(integration.entry.entry_id, mock_ynca, [])
-    assert zoneb_entity.device_info["identifiers"] == {
+    assert zoneb_entity.device_info.identifiers == {
         (yamaha_ynca.DOMAIN, f"{integration.entry.entry_id}_ZONEB")
     }
 
