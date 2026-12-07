@@ -166,3 +166,13 @@ network step with the host and port parsed from the `socket://` URL.
 
 Rejected: keeping the advanced step for entries created through it, which
 upstream removed and which the serial step now covers.
+
+## 2026-12-07: README install section follows upstream's Marketplace wording
+
+Ported upstream 2863ee1 ("Change HACS references to Home Assistant
+Marketplace"), as the 2026-12-07 Marketplace entry above anticipated: the
+fork had no Marketplace wording of its own and still carried the HACS steps.
+Upstream 55410e9, which wraps the download section in the
+`ha-marketplace:exclude` markers, is not part of this sync, so the section
+is still shown in the Marketplace; it only points back to the Marketplace
+and to the GitHub releases, so nothing there is wrong for that reader.
