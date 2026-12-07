@@ -12,6 +12,8 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import section
+from homeassistant.helpers import selector
 import probatio
 
 import ynca
@@ -25,34 +27,37 @@ from .const import (
     DOMAIN,
     LOGGER,
 )
+from .helpers import pyserial_only_url_scheme
 from .options_flow import OptionsFlowHandler
 
 STEP_ID_SERIAL = "serial"
 STEP_ID_NETWORK = "network"
-STEP_ID_ADVANCED = "advanced"
-PYSERIAL_URL_HANDLERS_LINK = (
-    "https://pyserial.readthedocs.io/en/latest/url_handlers.html"
-)
+SERIALX_URL_HANDLERS_LINK = "https://puddly.github.io/serialx"
+CONF_NETWORK_OPTIONS = "network_options"
 
 
-def get_serial_url_schema(user_input: dict[str, Any]) -> probatio.Schema:
+def get_serial_port_schema(user_input: dict[str, Any]) -> probatio.Schema:
     return probatio.Schema(
         {
             probatio.Required(
                 CONF_SERIAL_URL,
                 default=user_input.get(CONF_SERIAL_URL, probatio.UNDEFINED),
-            ): str
+            ): selector.SerialPortSelector()
         }
     )
 
 
 def get_network_schema(user_input: dict[str, Any]) -> probatio.Schema:
+    port = user_input.get(CONF_NETWORK_OPTIONS, {}).get(CONF_PORT, 50000)
     return probatio.Schema(
         {
             probatio.Required(
                 CONF_HOST, default=user_input.get(CONF_HOST, probatio.UNDEFINED)
             ): str,
-            probatio.Required(CONF_PORT, default=user_input.get(CONF_PORT, 50000)): int,
+            probatio.Required(CONF_NETWORK_OPTIONS, default={CONF_PORT: port}): section(
+                probatio.Schema({probatio.Required(CONF_PORT, default=port): int}),
+                {"collapsed": True},
+            ),
         }
     )
 
@@ -89,7 +94,7 @@ class YamahaYncaConfigFlow(ConfigFlow, domain=DOMAIN):
         """Handle the initial step."""
         return self.async_show_menu(
             step_id="user",
-            menu_options=[STEP_ID_SERIAL, STEP_ID_NETWORK, STEP_ID_ADVANCED],
+            menu_options=[STEP_ID_SERIAL, STEP_ID_NETWORK],
         )
 
     async def async_try_connect(
@@ -101,6 +106,10 @@ class YamahaYncaConfigFlow(ConfigFlow, domain=DOMAIN):
         self._async_abort_entries_match({CONF_SERIAL_URL: user_input[CONF_SERIAL_URL]})
 
         errors = {}
+        if pyserial_only_url_scheme(user_input[CONF_SERIAL_URL]):
+            errors["base"] = "unsupported_serial_url"
+            return self._show_try_connect_form(step_id, data_schema, errors)
+
         try:
             check_result = await validate_input(self.hass, user_input)
         except ynca.YncaConnectionError as e:
@@ -121,6 +130,13 @@ class YamahaYncaConfigFlow(ConfigFlow, domain=DOMAIN):
 
             if self.source == SOURCE_RECONFIGURE:
                 reconfigure_entry = self._get_reconfigure_entry()
+                if not reconfigure_entry.update_listeners:
+                    # Setup failed (for example on a URL serialx does not
+                    # support), so no listener is registered to reload it.
+                    return self.async_update_reload_and_abort(
+                        reconfigure_entry,
+                        data_updates=data,
+                    )
                 # The entry's update listener already reloads on every
                 # entry update, so this avoids reloading twice.
                 return self.async_update_and_abort(
@@ -130,13 +146,18 @@ class YamahaYncaConfigFlow(ConfigFlow, domain=DOMAIN):
 
             return self.async_create_entry(title=check_result.modelname, data=data)
 
+        return self._show_try_connect_form(step_id, data_schema, errors)
+
+    def _show_try_connect_form(
+        self, step_id: str, data_schema: probatio.Schema, errors: dict[str, str]
+    ) -> ConfigFlowResult:
         return self.async_show_form(
             step_id=step_id,
             data_schema=data_schema,
             errors=errors,
             description_placeholders=(
-                {"pyserial_url_handlers_link": PYSERIAL_URL_HANDLERS_LINK}
-                if step_id == STEP_ID_ADVANCED
+                {"serialx_url_handlers_link": SERIALX_URL_HANDLERS_LINK}
+                if step_id == STEP_ID_SERIAL
                 else None
             ),
         )
@@ -152,22 +173,25 @@ class YamahaYncaConfigFlow(ConfigFlow, domain=DOMAIN):
 
             return self.async_show_form(
                 step_id=STEP_ID_SERIAL,
-                data_schema=get_serial_url_schema(
+                data_schema=get_serial_port_schema(
                     {CONF_SERIAL_URL: serial_url}
                     if serial_url and not serial_url.startswith("socket://")
                     else {}
                 ),
+                description_placeholders={
+                    "serialx_url_handlers_link": SERIALX_URL_HANDLERS_LINK
+                },
             )
 
         return await self.async_try_connect(
-            STEP_ID_SERIAL, get_serial_url_schema(user_input), user_input
+            STEP_ID_SERIAL, get_serial_port_schema(user_input), user_input
         )
 
     async def async_step_network(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is None:
-            data = {}
+            data: dict[str, Any] = {}
             if self.source == SOURCE_RECONFIGURE:
                 reconfigure_entry = self._get_reconfigure_entry()
                 # Get HOST and PORT from socket://HOST:PORT
@@ -176,41 +200,20 @@ class YamahaYncaConfigFlow(ConfigFlow, domain=DOMAIN):
                     reconfigure_entry.data[CONF_SERIAL_URL],
                 ):
                     data[CONF_HOST] = m.group("host")
-                    data[CONF_PORT] = int(m.group("port"))
+                    data[CONF_NETWORK_OPTIONS] = {CONF_PORT: int(m.group("port"))}
 
             return self.async_show_form(
                 step_id=STEP_ID_NETWORK, data_schema=get_network_schema(data)
             )
 
         connection_data = {
-            CONF_SERIAL_URL: f"socket://{user_input[CONF_HOST]}:{user_input[CONF_PORT]}"
+            CONF_SERIAL_URL: (
+                f"socket://{user_input[CONF_HOST]}:"
+                f"{user_input[CONF_NETWORK_OPTIONS][CONF_PORT]}"
+            )
         }
         return await self.async_try_connect(
             STEP_ID_NETWORK, get_network_schema(user_input), connection_data
-        )
-
-    async def async_step_advanced(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        if user_input is None:
-            return self.async_show_form(
-                step_id=STEP_ID_ADVANCED,
-                data_schema=get_serial_url_schema(
-                    {
-                        CONF_SERIAL_URL: self._get_reconfigure_entry().data.get(
-                            CONF_SERIAL_URL
-                        )
-                    }
-                    if self.source == SOURCE_RECONFIGURE
-                    else {}
-                ),
-                description_placeholders={
-                    "pyserial_url_handlers_link": PYSERIAL_URL_HANDLERS_LINK
-                },
-            )
-
-        return await self.async_try_connect(
-            STEP_ID_ADVANCED, get_serial_url_schema(user_input), user_input
         )
 
     async def async_step_reconfigure(

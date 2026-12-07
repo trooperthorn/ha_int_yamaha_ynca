@@ -12,7 +12,9 @@
     "serial",
     "network"
   ],
-  "dependencies": [],
+  "dependencies": [
+    "usb"
+  ],
   "documentation": "https://github.com/mvdwetering/yamaha_ynca",
   "integration_type": "device",
   "iot_class": "local_push",
@@ -21,7 +23,7 @@
     "ynca"
   ],
   "requirements": [
-    "ynca==6.2.1"
+    "ynca==7.0.0"
   ],
   "version": "2026.12.07.1"
 }

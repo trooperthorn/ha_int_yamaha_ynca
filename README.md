@@ -16,7 +16,7 @@ Minimum required Home Assistant version is: 2026.12.0
 * [Data Updates](#data-updates)
 * [Known Limitations](#known-limitations)
 * [Downloading](#downloading)
-  * [Home Assistant Community Store (HACS)](#home-assistant-community-store-hacs)
+  * [Home Assistant Marketplace](#home-assistant-marketplace)
   * [Manual download](#manual-download)
 * [Configuration](#configuration)
 * [Options](#options)
@@ -662,29 +662,11 @@ It is also still possible to use other protocols to control the receiver. For ex
 
 ## Downloading
 
-### Home Assistant Community Store (HACS)
+### Home Assistant Marketplace
 
-_Recommended because you get notified of updates._
+The Marketplace is built into Home Assistant 2026.11 and later. To install this integration, go to **Settings** > **Marketplace**, search for **Yamaha (YNCA)**, and select **Install**. The Marketplace will take you directly to the integration setup flow.
 
-> HACS is a third-party downloader for Home Assistant to easily install and update custom integrations made by the community. See <https://hacs.xyz/> for more details.
-
-You can add the repository to HACS on your Home Assistant instance with the button below
-
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mvdwetering&repository=yamaha_ynca&category=integration)
-
-If the button does not work, or you don't want to use it, follow these steps to add the integration to HACS manually.
-
-<details>
-<summary>Manual HACS configuration steps</summary>
-
-* Go to your Home Assistant instance
-* Open the HACS page
-* Search for "Yamaha (YNCA)" in the HACS search bar
-* Click/tap on the integration to open the integration page
-* Press the Download button to download the integration
-* **Restart Home Assistant**
-
-</details>
+See the [Home Assistant Marketplace documentation](https://www.home-assistant.io/integrations/marketplace/) for more information.
 
 ### Manual download
 
@@ -720,7 +702,7 @@ During configuration provide the following information depending on your connect
 ### Serial
 
 **Serial port**
-: Serial port device name e.g. /dev/ttyUSB0
+: Select a serial port from the selector or manually enter a [URL handler supported by serialx](https://puddly.github.io/serialx), such as `rfc2217://hostname_or_ip` for remote serial terminal server.
 
 ### Network connection
 
@@ -728,12 +710,7 @@ During configuration provide the following information depending on your connect
 : IP address or hostname of the device e.g. 192.168.1.123
 
 **Port**
-: The YNCA port for the receiver. The default is 50000 and rarely needs to be changed.
-
-### PySerial URL handler (advanced)
-
-**URL Handler**
-: Any [URL handler supported by PySerial](https://pyserial.readthedocs.io/en/latest/url_handlers.html). E.g. `rfc2217://` when using a remote serial terminal server.
+: Under Options, the YNCA port for the receiver can be set if needed. It defaults to 50000 and rarely needs to be changed.
 
 <br/>
 
