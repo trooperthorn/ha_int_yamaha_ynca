@@ -34,3 +34,21 @@ would turn every future upstream merge into a conflict for no runtime gain.
 The pass applies only to files this fork owns: the workflows, the release
 scripts, and `docs/`.
 
+## 2026-12-07: Minimum Home Assistant is 2026.12.0, tests run on pytest-homeassistant
+
+The community harness `pytest-homeassistant-custom-component` stopped at
+0.13.375, which is built from core 2026.10.4 and cannot load core 2026.12.
+The suite now runs on `pytest-homeassistant` 2026.12.0, the harness core
+publishes from its own `packages/pytest-homeassistant`. It pins
+`homeassistant==2026.12.0` and needs Python 3.14.2 or later, so
+`hacs.json`, the README minimum version and the CI version check follow it.
+The change mirrors upstream's own migration (upstream commit 466f2de,
+"Migrate to pytest homeassistant"), including the switch from `voluptuous` to `probatio` in the flows and
+services: core types its schemas with `probatio`, and mypy rejects the
+`voluptuous` types against core 2026.12.0. `homeassistant-stubs` is gone
+because core ships its own type information, and `pytest-unordered` is
+declared because the old harness was what installed it.
+
+Rejected: keeping the community harness, which cannot load the core this
+floor needs, and silencing the mypy errors with `type: ignore`, which hides
+a real type mismatch that upstream already fixed.

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from homeassistant.const import Platform
 import pytest
-from pytest_homeassistant_custom_component.common import (  # type: ignore[import]
+from pytest_homeassistant.common import (
     MockConfigEntry,
     mock_device_registry,
     mock_registry,
