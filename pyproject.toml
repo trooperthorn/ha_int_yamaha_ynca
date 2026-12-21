@@ -53,6 +53,8 @@ dev = [
   "pytest-unordered",
   "homeassistant==2026.12.0",
   "pytest-homeassistant==2026.12.0",
+  # habluetooth 10 removed recover_adapter, which the harness patches in every test.
+  "habluetooth==9.0.0",
 ]
 
 [tool.coverage.report]
